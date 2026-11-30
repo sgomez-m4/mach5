@@ -9,7 +9,7 @@ COPY requirements.txt .
 
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY main.py .
+COPY main.py registro_eventos.py ./
 
 ENV FUNCTION_TARGET=monitorear_aerolineas_chinas
 
