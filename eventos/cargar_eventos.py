@@ -227,6 +227,8 @@ def main():
         print(f"{fu['group_id']:9} {fu['tipo']:6} {len(ev):4} eventos")
         eventos += ev
         escribir_json(ruta_textos, textos)
+    # Cninfo puede repetir un anuncio entre paginas; la tabla lleva un id por fila
+    eventos = list({e["id_evento"]: e for e in eventos}.values())
 
     pendientes = [e for e in eventos if e["id_evento"] not in clasif]
     print(f"{len(eventos)} eventos; {len(pendientes)} por clasificar")
