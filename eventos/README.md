@@ -25,10 +25,14 @@ La carpeta de trabajo guarda los textos y las clasificaciones: volver a correrlo
 
 `functions/rss-8k`, `rss-6k` y `revision-diaria-china` siguen enviando sus correos. Ahora además registran cada aviso nuevo de un grupo del score en la misma tabla, con la misma clasificación. Si el registro falla, el correo sale igual.
 
-Estos cambios están en la rama `feat/score-v2` y **no están desplegados**: los servicios se despliegan al fusionar con `main`, que se hace después de la sustentación del 28-nov-2026. Para que funcionen hace falta:
+Están desplegados desde el 30-nov-2026 y corren a diario a las 08:00 (Cloud Scheduler). Antes de insertar, cada monitor revisa si el id ya está en la tabla. Dependen de que `config/eventos_fuentes.json` esté en `gs://bucket-edgar/config/`, que lo sube `sync-config-gcs` al fusionar con `main`.
 
-1. Que `config/eventos_fuentes.json` esté en `gs://bucket-edgar/config/`. Lo sube `sync-config-gcs` al fusionar.
-2. Que la cuenta de servicio de los tres monitores tenga `roles/bigquery.dataEditor` sobre `dataset_prospeccion` y `roles/bigquery.jobUser` en el proyecto.
-3. Una ejecución de prueba de cada servicio después del despliegue, revisando `eventos_registrados` en la respuesta.
+## Rellenar un hueco
 
-Mientras tanto, la tabla se actualiza corriendo `cargar_eventos.py` a mano.
+Si los monitores dejan de registrar unos días, no conviene usar `--cargar`, porque reemplaza la tabla completa. Lo que se hace es correr la carga sin `--cargar` desde la fecha del hueco:
+
+```bash
+python -I -X utf8 eventos/cargar_eventos.py <carpeta de trabajo> --desde AAAA-MM-DD
+```
+
+Después se insertan del `eventos_aerolinea.ndjson` solo los ids que no estén en la tabla. Así se rellenó el hueco del 18 al 30-nov-2026: 15 eventos.
