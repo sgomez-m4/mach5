@@ -2,6 +2,14 @@ import functions_framework
 from google.cloud import storage
 import re
 
+
+def log(*partes, severidad="INFO", **_):
+    """Como print, pero en una linea JSON que Cloud Logging lee con su severidad.
+    ERROR alimenta Error Reporting y las alertas; WARNING marca un plan B esperado."""
+    import json as _json
+    print(_json.dumps({"severity": severidad, "message": " ".join(str(p) for p in partes)},
+                      ensure_ascii=False), flush=True)
+
 # =====================================================================
 # CONFIGURACIÓN DE FILTRADO EXCLUSIVO (SOLO LAS SOLICITADAS)
 # =====================================================================
@@ -174,8 +182,8 @@ def extraer_seccion_20f(content, regex_start, regex_end_text):
 
         # Sin seccion respaldada por el documento no se emite nada: el modelo
         # rellenaria el vacio inventando la flota.
-        print(f"    ⚠ Sin seccion de flota identificable ({len(texto_final)} chars, "
-              f"{cuenta_modelos(texto_final)} modelos nombrados); se omite")
+        log(f"    ⚠ Sin seccion de flota identificable ({len(texto_final)} chars, "
+              f"{cuenta_modelos(texto_final)} modelos nombrados); se omite", severidad="WARNING")
         return None
 
     return texto_final
@@ -192,6 +200,7 @@ def procesar_bucket_edgar_20f(request):
         bucket = storage_client.bucket(nombre_bucket)
         blobs = bucket.list_blobs(prefix="20f-md/") # Apunta directo a la carpeta de origen 20-F
     except Exception as e:
+        log(f"Error en extraccion-item4-20f: {e}", severidad="ERROR")
         return f"Error al conectar con el bucket: {e}", 500
     
     archivos_procesados = 0
@@ -234,7 +243,7 @@ def procesar_bucket_edgar_20f(request):
                 archivos_procesados += 1
                 print(f"✔ Guardado exitosamente: gs://{nombre_bucket}/{nuevo_nombre}")
             else:
-                print(f"⚠ Límites encontrados pero texto insuficiente en {nombre_archivo}")
+                log(f"⚠ Límites encontrados pero texto insuficiente en {nombre_archivo}", severidad="WARNING")
                 archivos_omitidos += 1
                 
     mensaje_final = f"¡Proceso 20-F finalizado! Archivos de Flota extraídos: {archivos_procesados}. Omitidos o no autorizados: {archivos_omitidos}."

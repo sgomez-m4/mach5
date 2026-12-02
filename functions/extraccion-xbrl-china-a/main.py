@@ -8,6 +8,14 @@ from google.cloud import storage
 from google import genai
 from google.genai import types
 
+
+def log(*partes, severidad="INFO", **_):
+    """Como print, pero en una linea JSON que Cloud Logging lee con su severidad.
+    ERROR alimenta Error Reporting y las alertas; WARNING marca un plan B esperado."""
+    import json as _json
+    print(_json.dumps({"severity": severidad, "message": " ".join(str(p) for p in partes)},
+                      ensure_ascii=False), flush=True)
+
 # =========================================================
 # CONFIGURACION
 # =========================================================
@@ -124,11 +132,11 @@ def reintentar_con_menos_razonamiento(response, client, contents, config):
             return None
 
         uso = response.usage_metadata
-        print(
+        log(
             "      ⚠️  Respuesta truncada por limite de tokens: "
             f"razonamiento={getattr(uso, 'thoughts_token_count', '?')}, "
             f"salida={getattr(uso, 'candidates_token_count', '?')}."
-        )
+        , severidad="WARNING")
 
         nivel = getattr(getattr(config, "thinking_config", None), "thinking_level", "")
         if str(nivel).upper().endswith("LOW"):
@@ -144,7 +152,7 @@ def reintentar_con_menos_razonamiento(response, client, contents, config):
     except Exception as e:
         # Ni la deteccion ni el reintento deben romper la extraccion: si algo
         # falla aqui, el llamador se queda con la respuesta original.
-        print(f"      (no se pudo reintentar con menos razonamiento: {e})")
+        log(f"      (no se pudo reintentar con menos razonamiento: {e})", severidad="WARNING")
         return None
 
 
@@ -177,7 +185,7 @@ def extraer_con_gemini(texto, reintentos=3):
         except Exception as e:
             if intento < reintentos - 1:
                 espera = 15 * (intento + 1)
-                print(f"    ↳ Error Gemini (intento {intento + 1}): {e} — reintento en {espera}s")
+                log(f"    ↳ Error Gemini (intento {intento + 1}): {e} — reintento en {espera}s", severidad="WARNING")
                 time.sleep(espera)
             else:
                 raise
@@ -276,7 +284,7 @@ def procesar_archivo(blob, crosswalk):
             })
         return registros, anio
     except Exception as e:
-        print(f"    ✗ Error Gemini: {e}")
+        log(f"    ✗ Error Gemini: {e}", severidad="ERROR")
         return [], anio
 
 

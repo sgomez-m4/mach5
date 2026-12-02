@@ -197,7 +197,7 @@ def extraer_texto_anuncio(anuncio):
             return extraer_texto_pdf(res.content)
         return extraer_texto_html(res.content)
     except Exception as e:
-        print(f"Error extrayendo {anuncio['url']}: {e}")
+        log(f"Error extrayendo {anuncio['url']}: {e}", severidad="ERROR")
         return None
 
 
@@ -217,7 +217,7 @@ def extraer_texto_pdf(contenido_bytes):
         doc.close()
         return "\n\n".join(texto)[:LIMITE_TEXTO]
     except Exception as e:
-        print(f"Error parseando PDF: {e}")
+        log(f"Error parseando PDF: {e}", severidad="ERROR")
         return None
     finally:
         if tmp_path and os.path.exists(tmp_path):
@@ -232,7 +232,7 @@ def extraer_texto_html(contenido_bytes):
         md = _html2md.handle(str(soup))
         return re.sub(r"\n{3,}", "\n\n", md).strip()[:LIMITE_TEXTO]
     except Exception as e:
-        print(f"Error parseando HTML: {e}")
+        log(f"Error parseando HTML: {e}", severidad="ERROR")
         return None
 
 
@@ -297,7 +297,7 @@ Anuncio (chino simplificado, tradicional o inglés):
         resultado["es_error"] = False
         return resultado
     except Exception as e:
-        print(f"Error en Gemini: {e}")
+        log(f"Error en Gemini: {e}", severidad="ERROR")
         return {
             "resumen_evento": "Error al analizar con IA.",
             "impacto_flota": True,
@@ -355,7 +355,7 @@ def enviar_correo_alerta(titulo, url, aerolinea, analisis, fuente):
         print(f"✅ Correo enviado: {aerolinea['nombre']}")
         return True
     except Exception as e:
-        print(f"❌ Error enviando correo: {e}")
+        log(f"❌ Error enviando correo: {e}", severidad="ERROR")
         return False
 
 

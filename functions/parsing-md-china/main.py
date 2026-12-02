@@ -8,6 +8,14 @@ import pymupdf4llm  # <-- NUEVA LIBRERÍA
 from google.cloud import storage
 import functions_framework
 
+
+def log(*partes, severidad="INFO", **_):
+    """Como print, pero en una linea JSON que Cloud Logging lee con su severidad.
+    ERROR alimenta Error Reporting y las alertas; WARNING marca un plan B esperado."""
+    import json as _json
+    print(_json.dumps({"severity": severidad, "message": " ".join(str(p) for p in partes)},
+                      ensure_ascii=False), flush=True)
+
 # Inicializar cliente de Google Cloud Storage
 storage_client = storage.Client()
 
@@ -225,7 +233,7 @@ def download_and_parse_to_md(pdf_url: str, file_base_name: str) -> tuple[str, st
             print(f"[{file_base_name}] Conversión exitosa. Tamaño: {len(full_markdown)} caracteres")
             
         except Exception as conv_err:
-            print(f"[{file_base_name}] pymupdf4llm falló, usando fallback de PyMuPDF: {conv_err}")
+            log(f"[{file_base_name}] pymupdf4llm falló, usando fallback de PyMuPDF: {conv_err}", severidad="WARNING")
             # Fallback al método antiguo por si la librería tiene problemas con algún PDF específico
             doc = fitz.open(tmp_pdf_path)
             chunks = []
@@ -308,7 +316,7 @@ def process_china_pdfs_http(request):
             })
 
         except Exception as e:
-            print(f"Error procesando {company} ({code}): {traceback.format_exc()}")
+            log(f"Error procesando {company} ({code}): {traceback.format_exc()}", severidad="ERROR")
             error_results.append({
                 "company": company,
                 "code": code,

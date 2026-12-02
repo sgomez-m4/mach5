@@ -7,6 +7,14 @@ from google.cloud import storage
 
 from edgar import Company, set_identity
 
+
+def log(*partes, severidad="INFO", **_):
+    """Como print, pero en una linea JSON que Cloud Logging lee con su severidad.
+    ERROR alimenta Error Reporting y las alertas; WARNING marca un plan B esperado."""
+    import json as _json
+    print(_json.dumps({"severity": severidad, "message": " ".join(str(p) for p in partes)},
+                      ensure_ascii=False), flush=True)
+
 # =========================================================
 # CONFIGURACION
 # =========================================================
@@ -77,7 +85,7 @@ def subir_reporte_markdown(filing, ticker):
 
         if not markdown_content:
 
-            print(f"⚠ No markdown encontrado para {ticker}")
+            log(f"⚠ No markdown encontrado para {ticker}", severidad="WARNING")
             return
 
         filing_date = str(filing.filing_date)
@@ -123,9 +131,9 @@ def subir_reporte_markdown(filing, ticker):
 
     except Exception as e:
 
-        print(
+        log(
             f"✖ Error subiendo reporte {ticker}: {e}"
-        )
+        , severidad="ERROR")
 
 # =========================================================
 # PROCESAR EMPRESA
@@ -178,7 +186,7 @@ def procesar_empresa(empresa, ejercicios=1):
 
         if len(filings) == 0:
 
-            print(f"⚠ No se encontraron 10-K para {ticker}")
+            log(f"⚠ No se encontraron 10-K para {ticker}", severidad="WARNING")
             return
 
         # =====================================================
@@ -190,7 +198,7 @@ def procesar_empresa(empresa, ejercicios=1):
 
         if recientes is None:
 
-            print(f"⚠ No se pudo obtener último 10-K para {ticker}")
+            log(f"⚠ No se pudo obtener último 10-K para {ticker}", severidad="WARNING")
             return
 
         if not isinstance(recientes, (list, tuple)):
@@ -211,9 +219,9 @@ def procesar_empresa(empresa, ejercicios=1):
 
     except Exception as e:
 
-        print(
+        log(
             f"✖ Error procesando {ticker}: {e}"
-        )
+        , severidad="ERROR")
 
 # =========================================================
 # CLOUD FUNCTION ENTRYPOINT

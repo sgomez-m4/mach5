@@ -8,6 +8,14 @@ from datetime import datetime, date
 from google.cloud import storage
 from google.cloud import bigquery
 
+
+def log(*partes, severidad="INFO", **_):
+    """Como print, pero en una linea JSON que Cloud Logging lee con su severidad.
+    ERROR alimenta Error Reporting y las alertas; WARNING marca un plan B esperado."""
+    import json as _json
+    print(_json.dumps({"severity": severidad, "message": " ".join(str(p) for p in partes)},
+                      ensure_ascii=False), flush=True)
+
 # =========================================================
 # CONFIGURACION
 # =========================================================
@@ -125,7 +133,7 @@ def leer_todos_raw():
                         if linea:
                             registros.append(json.loads(linea))
             except Exception as e:
-                print(f"  ✗ Error leyendo {blob.name}: {e}")
+                log(f"  ✗ Error leyendo {blob.name}: {e}", severidad="ERROR")
         print(f"  → {prefix}: {len([r for r in registros if True])} registros totales acumulados")
 
     return registros
@@ -190,7 +198,7 @@ def convertir_a_usd_millions(registro, fx_rates, fx_sustituidas=None):
                 if fx_sustituidas is not None:
                     fx_sustituidas.add((currency, anio, anio_cercano))
             else:
-                print(f"    ⚠ Sin fx_rate para {currency} {anio}")
+                log(f"    ⚠ Sin fx_rate para {currency} {anio}", severidad="WARNING")
                 return None
         valor_usd = valor_en_moneda * rate
 
@@ -386,7 +394,7 @@ def validar_qa(filas_fact):
             advertencias.append(f"{company} {anio}: revenue no es positivo ({revenue})")
 
     for a in advertencias:
-        print(f"  ⚠ [QA] {a}")
+        log(f"  ⚠ [QA] {a}", severidad="WARNING")
     if not advertencias:
         print("  ✓ [QA] Sin advertencias")
     return advertencias
@@ -519,7 +527,7 @@ def normalizar_financiera(request):
     sintetizados = aplicar_fallback_total_debt(
         acumulado, data_source_por_metrica, source_tags_por_metrica
     )
-    print(f"[FALLBACK] {len(sintetizados)} metricas sintetizadas")
+    log(f"[FALLBACK] {len(sintetizados)} metricas sintetizadas", severidad="WARNING")
 
     # 3. Calcular metricas derivadas y construir financial_fact
     filas_fact = []
@@ -585,7 +593,7 @@ def normalizar_financiera(request):
             if d.get("formula") and m not in derivadas and m not in valores
         ]
         if no_resueltas:
-            print(f"    ⚠ {company} {anio}: sin dependencias para {', '.join(sorted(no_resueltas))}")
+            log(f"    ⚠ {company} {anio}: sin dependencias para {', '.join(sorted(no_resueltas))}", severidad="WARNING")
 
     # financial_fact conserva su contrato -un solo ejercicio, el ultimo vigente de
     # cada empresa- porque es lo que consumen las vistas y el modelo de Power BI.
@@ -602,8 +610,8 @@ def normalizar_financiera(request):
 
     if fx_sustituidas:
         detalle = sorted(f"{m} {a}→tasa de {u}" for m, a, u in fx_sustituidas)
-        print(f"  ⚠ {len(fx_sustituidas)} conversiones usaron la tasa de otro "
-              f"ejercicio: {', '.join(detalle)}")
+        log(f"  ⚠ {len(fx_sustituidas)} conversiones usaron la tasa de otro "
+              f"ejercicio: {', '.join(detalle)}", severidad="WARNING")
         print("    → agregar esas tasas a dataset_integrado.fx_rates")
 
     # 3b. Validacion QA sobre financial_fact

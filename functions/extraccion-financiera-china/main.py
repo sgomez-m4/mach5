@@ -9,6 +9,14 @@ from datetime import datetime
 import akshare as ak
 from google.cloud import storage
 
+
+def log(*partes, severidad="INFO", **_):
+    """Como print, pero en una linea JSON que Cloud Logging lee con su severidad.
+    ERROR alimenta Error Reporting y las alertas; WARNING marca un plan B esperado."""
+    import json as _json
+    print(_json.dumps({"severity": severidad, "message": " ".join(str(p) for p in partes)},
+                      ensure_ascii=False), flush=True)
+
 # =========================================================
 # CONFIGURACION
 # =========================================================
@@ -188,7 +196,7 @@ def extraer_depreciacion_em(aerolinea):
     try:
         df = ak.stock_cash_flow_sheet_by_report_em(symbol=simbolo)
     except Exception as e:
-        print(f"    ⚠ Sin flujo Eastmoney para {simbolo}: {e}")
+        log(f"    ⚠ Sin flujo Eastmoney para {simbolo}: {e}", severidad="WARNING")
         return None, None, []
 
     fila, anio = fila_anual_mas_reciente(df, columna_fecha="REPORT_DATE")
@@ -229,13 +237,13 @@ def extraer_aerolinea_akshare(aerolinea):
         try:
             df = ak.stock_financial_report_sina(stock=code, symbol=symbol)
         except Exception as e:
-            print(f"    ✗ {company} {symbol}: {e}")
+            log(f"    ✗ {company} {symbol}: {e}", severidad="ERROR")
             faltantes.append(f"{symbol}:error")
             continue
 
         fila, anio = fila_anual_mas_reciente(df)
         if fila is None:
-            print(f"    ✗ {company} {symbol}: sin reportes anuales")
+            log(f"    ✗ {company} {symbol}: sin reportes anuales", severidad="ERROR")
             faltantes.append(f"{symbol}:sin_anual")
             continue
 
@@ -348,11 +356,11 @@ def reintentar_con_menos_razonamiento(response, client, contents, config):
             return None
 
         uso = response.usage_metadata
-        print(
+        log(
             "      ⚠️  Respuesta truncada por limite de tokens: "
             f"razonamiento={getattr(uso, 'thoughts_token_count', '?')}, "
             f"salida={getattr(uso, 'candidates_token_count', '?')}."
-        )
+        , severidad="WARNING")
 
         nivel = getattr(getattr(config, "thinking_config", None), "thinking_level", "")
         if str(nivel).upper().endswith("LOW"):
@@ -368,7 +376,7 @@ def reintentar_con_menos_razonamiento(response, client, contents, config):
     except Exception as e:
         # Ni la deteccion ni el reintento deben romper la extraccion: si algo
         # falla aqui, el llamador se queda con la respuesta original.
-        print(f"      (no se pudo reintentar con menos razonamiento: {e})")
+        log(f"      (no se pudo reintentar con menos razonamiento: {e})", severidad="WARNING")
         return None
 
 
@@ -404,7 +412,7 @@ def extraer_con_gemini(texto, reintentos=3):
         except Exception as e:
             if intento < reintentos - 1:
                 espera = 15 * (intento + 1)
-                print(f"    ↳ Error Gemini (intento {intento + 1}): {e} — reintento en {espera}s")
+                log(f"    ↳ Error Gemini (intento {intento + 1}): {e} — reintento en {espera}s", severidad="WARNING")
                 time.sleep(espera)
             else:
                 raise
@@ -505,7 +513,7 @@ def procesar_archivo_gemini(blob, crosswalk_hkfrs, company):
             })
         return registros, anio
     except Exception as e:
-        print(f"    ✗ Error Gemini: {e}")
+        log(f"    ✗ Error Gemini: {e}", severidad="ERROR")
         return [], anio
 
 
@@ -533,7 +541,7 @@ def ejecutar_fallback_gemini(bucket, code_filtro):
     for aero in aerolineas:
         candidatos = [b for b in blobs if f"{aero['code']}_" in b.name.split("/")[-1]]
         if not candidatos:
-            print(f"  ⚠ Sin .md para {aero['company']} ({aero['code']})")
+            log(f"  ⚠ Sin .md para {aero['company']} ({aero['code']})", severidad="WARNING")
             resumen.append({"company": aero["company"], "fuente": "gemini_fallback",
                             "anio": None, "registros": 0})
             continue
@@ -577,7 +585,7 @@ def ejecutar_extraccion_financiera(request):
         try:
             registros, anio, faltantes = extraer_aerolinea_akshare(aero)
         except Exception as e:
-            print(f"    ✗ Error akshare {aero['company']}: {e}")
+            log(f"    ✗ Error akshare {aero['company']}: {e}", severidad="ERROR")
             errores.append({"company": aero["company"], "error": str(e)})
             continue
 
@@ -600,7 +608,7 @@ def ejecutar_extraccion_financiera(request):
         registros_totales.extend(regs_gemini)
         resumen.extend(resumen_gemini)
     except Exception as e:
-        print(f"  ✗ Error fallback Gemini: {e}")
+        log(f"  ✗ Error fallback Gemini: {e}", severidad="ERROR")
         errores.append({"company": "H-Share fallback", "error": str(e)})
 
     if not dry_run and registros_totales:

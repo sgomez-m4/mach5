@@ -332,6 +332,27 @@ vez de perderse.
 El orquestador acepta un input manual: vacío despliega lo que cambió, un nombre despliega
 solo ese servicio, `todos` fuerza el despliegue completo.
 
+### Registro y alertas
+
+Los servicios escriben cada mensaje como una línea JSON con `severity`, que Cloud Logging
+reconoce:
+
+- `ERROR`: algo falló y quedó sin hacer, por ejemplo una empresa sin procesar o un correo
+  que no salió.
+- `WARNING`: se usó un plan B esperado, como un reintento, un modelo de respaldo o un
+  dato faltante.
+- Sin severidad: el progreso normal.
+
+`functions/prueba_severidad.py` comprueba que ningún `except` quede con `print`.
+
+`scripts/crear_alerta_errores.py` crea en Cloud Monitoring una alerta por correo para
+cualquier línea `ERROR` en Cloud Run, como mucho una por hora. El correo se pasa como
+argumento.
+
+Los monitores diarios devuelven además qué fuentes no respondieron (`ciks_con_error`,
+`aerolineas_con_error`). Si no respondió ninguna, responden 500 y Cloud Scheduler marca
+la ejecución como fallida.
+
 ### Puntos de retorno
 
 - Snapshots de BigQuery antes de cada carga con `WRITE_TRUNCATE`, retención de 30 días

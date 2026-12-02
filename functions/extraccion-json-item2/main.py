@@ -4,6 +4,14 @@ from google.cloud import storage
 from google import genai
 from google.genai import types
 
+
+def log(*partes, severidad="INFO", **_):
+    """Como print, pero en una linea JSON que Cloud Logging lee con su severidad.
+    ERROR alimenta Error Reporting y las alertas; WARNING marca un plan B esperado."""
+    import json as _json
+    print(_json.dumps({"severity": severidad, "message": " ".join(str(p) for p in partes)},
+                      ensure_ascii=False), flush=True)
+
 # Configuraciones del proyecto
 PROJECT_ID = "mach5-gemini-project"
 LOCATION = "global"
@@ -82,11 +90,11 @@ def reintentar_con_menos_razonamiento(response, client, contents, config):
             return None
 
         uso = response.usage_metadata
-        print(
+        log(
             "      ⚠️  Respuesta truncada por limite de tokens: "
             f"razonamiento={getattr(uso, 'thoughts_token_count', '?')}, "
             f"salida={getattr(uso, 'candidates_token_count', '?')}."
-        )
+        , severidad="WARNING")
 
         nivel = getattr(getattr(config, "thinking_config", None), "thinking_level", "")
         if str(nivel).upper().endswith("LOW"):
@@ -102,7 +110,7 @@ def reintentar_con_menos_razonamiento(response, client, contents, config):
     except Exception as e:
         # Ni la deteccion ni el reintento deben romper la extraccion: si algo
         # falla aqui, el llamador se queda con la respuesta original.
-        print(f"      (no se pudo reintentar con menos razonamiento: {e})")
+        log(f"      (no se pudo reintentar con menos razonamiento: {e})", severidad="WARNING")
         return None
 
 
@@ -222,7 +230,7 @@ def extract_fleet_http(request):
             errores_count += 1
             t_error = round(time.time() - t_archivo, 2)
             error_msg = f"Fallo en {blob.name}: {str(e)}"
-            print(f"      ✗ ERROR en {t_error}s -> {error_msg}")
+            log(f"      ✗ ERROR en {t_error}s -> {error_msg}", severidad="ERROR")
             errores.append(error_msg)
 
         # --- Progreso cada 5 archivos ---

@@ -9,11 +9,19 @@ from google import genai
 from google.cloud import storage
 
 # --- CONFIGURACIÓN DE LOGGING ---
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S"
-)
+class _FormatoCloudLogging(logging.Formatter):
+    """Una linea JSON por mensaje: Cloud Logging toma la severidad del campo severity."""
+    def format(self, record):
+        import json as _json
+        mensaje = record.getMessage()
+        if record.exc_info:
+            mensaje += "\n" + self.formatException(record.exc_info)
+        return _json.dumps({"severity": record.levelname, "message": mensaje}, ensure_ascii=False)
+
+
+_manejador = logging.StreamHandler()
+_manejador.setFormatter(_FormatoCloudLogging())
+logging.basicConfig(level=logging.INFO, handlers=[_manejador])
 log = logging.getLogger(__name__)
 
 # --- CONFIGURACIÓN MANUAL ---
