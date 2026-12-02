@@ -1,0 +1,59 @@
+name: revision-pr
+
+# Revisa cada pull request antes de que llegue a main, donde los workflows de
+# despliegue lo aplican en GCP. No usa credenciales ni toca GCP.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: revision-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  revision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"     # la de las imagenes de Cloud Run
+
+      - name: Instalar herramientas
+        run: pip install --quiet "ruff==0.8.4" "requests==2.32.3"
+
+      # Solo errores que rompen en ejecucion: sintaxis y nombres sin definir.
+      # El estilo no bloquea.
+      - name: Errores de Python (ruff)
+        run: ruff check --select E9,F63,F7,F82 --target-version py311 --output-format github .
+
+      - name: Compilan todos los .py
+        run: python -m compileall -q .
+
+      - name: Cada imagen copia los modulos que importa
+        run: python functions/prueba_dockerfiles.py
+
+      - name: JSON de config e informe
+        run: python scripts/validar_json.py
+
+      # Pruebas sin red ni GCP: functions/prueba_*.py y eventos/prueba_*.py.
+      # faa/prueba_senales.py queda fuera porque consulta BigQuery.
+      - name: Pruebas
+        run: |
+          estado=0
+          for prueba in functions/prueba_*.py eventos/prueba_*.py; do
+            [ "$prueba" = functions/prueba_dockerfiles.py ] && continue
+            echo "::group::$prueba"
+            python "$prueba" || { echo "::error file=$prueba::fallo $prueba"; estado=1; }
+            echo "::endgroup::"
+          done
+          exit $estado
