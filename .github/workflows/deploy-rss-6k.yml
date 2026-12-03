@@ -42,4 +42,5 @@ jobs:
             CORREO_ORIGEN=${{ secrets.CORREO_ORIGEN }}
             CORREO_DESTINO=${{ secrets.CORREO_DESTINO }}
             PASSWORD_APP=${{ secrets.PASSWORD_APP }}
+            SEC_API_IDENTITY=${{ secrets.SEC_API_IDENTITY }}
 
