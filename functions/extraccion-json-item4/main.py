@@ -5,6 +5,14 @@ from google.cloud import storage
 from google import genai
 from google.genai import types
 
+
+def log(*partes, severidad="INFO", **_):
+    """Como print, pero en una linea JSON que Cloud Logging lee con su severidad.
+    ERROR alimenta Error Reporting y las alertas; WARNING marca un plan B esperado."""
+    import json as _json
+    print(_json.dumps({"severity": severidad, "message": " ".join(str(p) for p in partes)},
+                      ensure_ascii=False), flush=True)
+
 # =====================================================================
 # CONFIGURACIONES DE ENTORNO Y PROYECTO
 # =====================================================================
@@ -87,11 +95,11 @@ def reintentar_con_menos_razonamiento(response, client, contents, config):
             return None
 
         uso = response.usage_metadata
-        print(
+        log(
             "      ⚠️  Respuesta truncada por limite de tokens: "
             f"razonamiento={getattr(uso, 'thoughts_token_count', '?')}, "
             f"salida={getattr(uso, 'candidates_token_count', '?')}."
-        )
+        , severidad="WARNING")
 
         nivel = getattr(getattr(config, "thinking_config", None), "thinking_level", "")
         if str(nivel).upper().endswith("LOW"):
@@ -107,7 +115,7 @@ def reintentar_con_menos_razonamiento(response, client, contents, config):
     except Exception as e:
         # Ni la deteccion ni el reintento deben romper la extraccion: si algo
         # falla aqui, el llamador se queda con la respuesta original.
-        print(f"      (no se pudo reintentar con menos razonamiento: {e})")
+        log(f"      (no se pudo reintentar con menos razonamiento: {e})", severidad="WARNING")
         return None
 
 
@@ -154,16 +162,16 @@ def process_with_gemini(text_content):
                 response, client, contents, config_principal) or response
             return response.text
             
-        print("   ⚠️ El modelo principal retornó una estructura vacía (None).")
+        log("   ⚠️ El modelo principal retornó una estructura vacía (None).", severidad="WARNING")
         
     except Exception as e:
-        print(f"   ⚠️ Error en el modelo principal: {e}")
+        log(f"   ⚠️ Error en el modelo principal: {e}", severidad="WARNING")
 
     # -----------------------------------------------------------------
     # 🚀 CONFIGURACIÓN DE CONTINGENCIA (FALLBACK): Gemini 2.5 Flash
     # -----------------------------------------------------------------
     # Usamos un modelo de producción con alta estabilidad para estructuras masivas
-    print("   ♻️ Activando Fallback: Procesando con gemini-2.5-flash...")
+    log("   ♻️ Activando Fallback: Procesando con gemini-2.5-flash...", severidad="WARNING")
     config_fallback = types.GenerateContentConfig(
         temperature=0.0,
         top_p=0.95,
@@ -184,7 +192,7 @@ def process_with_gemini(text_content):
         return response_fallback.text
         
     except Exception as e_fallback:
-        print(f"   ❌ Error crítico en el modelo de contingencia: {e_fallback}")
+        log(f"   ❌ Error crítico en el modelo de contingencia: {e_fallback}", severidad="ERROR")
         return None
 
 # =====================================================================
@@ -251,7 +259,7 @@ def extract_fleet_20f_http(request):
             
             # 🚨 AGREGA ESTA VALIDACIÓN AQUÍ:
             if not json_output:
-                print(f"  ⚠️ Alerta: Gemini no pudo estructurar el JSON para {blob.name} (Respuesta vacía). Intentando fallback...")
+                log(f"  ⚠️ Alerta: Gemini no pudo estructurar el JSON para {blob.name} (Respuesta vacía). Intentando fallback...", severidad="WARNING")
                 # Levantamos un error controlado para que lo capture el except de abajo sin tumbar el loop
                 raise ValueError("La API de Gemini devolvió None. El documento puede ser demasiado complejo para el modo strict JSON.")
 
@@ -281,7 +289,7 @@ def extract_fleet_20f_http(request):
             errores_count += 1
             t_error = round(time.time() - t_archivo, 2)
             error_msg = f"Error en procesamiento del documento {blob.name}: {str(e)}"
-            print(f"      ✗ ERROR CRÍTICO en {t_error}s -> {error_msg}")
+            log(f"      ✗ ERROR CRÍTICO en {t_error}s -> {error_msg}", severidad="ERROR")
             errores.append(error_msg)
 
         # --- Métrica de Control de Progreso ---

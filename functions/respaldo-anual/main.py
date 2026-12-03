@@ -6,6 +6,14 @@ from google.cloud import bigquery
 from google.cloud import storage
 from google.cloud.exceptions import NotFound
 
+
+def log(*partes, severidad="INFO", **_):
+    """Como print, pero en una linea JSON que Cloud Logging lee con su severidad.
+    ERROR alimenta Error Reporting y las alertas; WARNING marca un plan B esperado."""
+    import json as _json
+    print(_json.dumps({"severity": severidad, "message": " ".join(str(p) for p in partes)},
+                      ensure_ascii=False), flush=True)
+
 PROJECT_ID = "mach5-gemini-project"
 BUCKET_NAME = "bucket-edgar"
 DATASET_ORIGEN = "dataset_integrado"
@@ -74,7 +82,7 @@ def crear_snapshots_bq(bq_client: bigquery.Client, fecha: str, dry_run: bool) ->
             print(f"  [BQ] ✓ Snapshot {snapshot_id} creado ({n} filas)")
             resultados.append({"tabla": snapshot_id, "estado": "ok", "filas": n})
         except Exception as e:
-            print(f"  [BQ] ✗ Error creando snapshot {snapshot_id}: {e}")
+            log(f"  [BQ] ✗ Error creando snapshot {snapshot_id}: {e}", severidad="ERROR")
             resultados.append({"tabla": snapshot_id, "estado": "error", "error": str(e)})
 
     return resultados
@@ -102,7 +110,7 @@ def archivar_prefijos(bucket, fecha: str, dry_run: bool) -> dict:
                 movidos += 1
             except Exception as e:
                 errores += 1
-                print(f"  [GCS] ✗ Error moviendo {blob.name}: {e}")
+                log(f"  [GCS] ✗ Error moviendo {blob.name}: {e}", severidad="ERROR")
 
         if dry_run:
             print(f"  [GCS][DRY] Prefijo {prefijo}: {movidos} archivos (simulación)")

@@ -50,6 +50,29 @@ HEADERS_CNINFO = {
 }
 HEADERS_GENERICOS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
+# Cninfo y EastMoney a veces devuelven una respuesta vacia o una pagina que no
+# es JSON. Se reintenta dos veces (2 y 5 s) antes de dar la fuente por caida.
+ESPERAS_REINTENTO = (2, 5)
+
+
+def log(mensaje, severidad="INFO"):
+    """Linea JSON que Cloud Logging lee con su severidad (ERROR dispara alertas)."""
+    print(json.dumps({"severity": severidad, "message": mensaje}, ensure_ascii=False), flush=True)
+
+
+def pedir_json(metodo, url, **kwargs):
+    """Consulta que debe devolver JSON, con reintentos. Lanza la ultima excepcion."""
+    for intento in range(len(ESPERAS_REINTENTO) + 1):
+        try:
+            res = requests.request(metodo, url, timeout=20, **kwargs)
+            res.raise_for_status()
+            return res.json()
+        except (requests.RequestException, ValueError) as e:
+            if intento == len(ESPERAS_REINTENTO):
+                raise
+            log(f"Reintento {intento + 1} de {url}: {e}", "WARNING")
+            time.sleep(ESPERAS_REINTENTO[intento])
+
 LIMITE_TEXTO = 45000
 
 _html2md = html2text.HTML2Text()
@@ -87,21 +110,21 @@ def guardar_historial(historial, nuevo_id):
 # =====================================================================
 def obtener_anuncios_ashare(aerolinea):
     try:
-        ts_res = requests.post(
-            "https://www.cninfo.com.cn/new/information/topSearch/query",
+        coincidencias = pedir_json(
+            "POST", "https://www.cninfo.com.cn/new/information/topSearch/query",
             headers=HEADERS_CNINFO,
             data={"keyWord": aerolinea["codigo"], "maxNum": 10},
-            timeout=15
         )
         org_id = next(
-            (m.get("orgId", "") for m in ts_res.json() if m.get("code") == aerolinea["codigo"]),
+            (m.get("orgId", "") for m in coincidencias if m.get("code") == aerolinea["codigo"]),
             ""
         )
         if not org_id:
-            return []
+            log(f"Cninfo no devolvio orgId para {aerolinea['codigo']} ({aerolinea['nombre']})", "ERROR")
+            return None
     except Exception as e:
-        print(f"Error orgId {aerolinea['codigo']}: {e}")
-        return []
+        log(f"Error orgId Cninfo {aerolinea['codigo']} ({aerolinea['nombre']}): {e}", "ERROR")
+        return None
 
     payload = {
         "pageNum": 1, "pageSize": 30,
@@ -111,11 +134,10 @@ def obtener_anuncios_ashare(aerolinea):
         "searchkey": "", "category": "", "isHLtitle": "true"
     }
     try:
-        res = requests.post(
-            "https://www.cninfo.com.cn/new/hisAnnouncement/query",
-            headers=HEADERS_CNINFO, data=payload, timeout=15
-        )
-        anuncios = res.json().get("announcements") or []
+        anuncios = pedir_json(
+            "POST", "https://www.cninfo.com.cn/new/hisAnnouncement/query",
+            headers=HEADERS_CNINFO, data=payload
+        ).get("announcements") or []
 
         resultados = []
         for ann in anuncios:
@@ -130,8 +152,8 @@ def obtener_anuncios_ashare(aerolinea):
             })
         return resultados
     except Exception as e:
-        print(f"Error anuncios CNINFO {aerolinea['codigo']}: {e}")
-        return []
+        log(f"Error anuncios Cninfo {aerolinea['codigo']} ({aerolinea['nombre']}): {e}", "ERROR")
+        return None
 
 
 def obtener_anuncios_hshare(aerolinea):
@@ -141,11 +163,10 @@ def obtener_anuncios_hshare(aerolinea):
         "stock_list": aerolinea["codigo"].zfill(5), "f_node": "0"
     }
     try:
-        res = requests.get(
-            "https://np-anotice-stock.eastmoney.com/api/security/ann",
-            headers=HEADERS_GENERICOS, params=params, timeout=15
-        )
-        ann_list = res.json().get("data", {}).get("list", []) or []
+        ann_list = (pedir_json(
+            "GET", "https://np-anotice-stock.eastmoney.com/api/security/ann",
+            headers=HEADERS_GENERICOS, params=params
+        ).get("data") or {}).get("list") or []
 
         resultados = []
         for ann in ann_list:
@@ -160,8 +181,8 @@ def obtener_anuncios_hshare(aerolinea):
             })
         return resultados
     except Exception as e:
-        print(f"Error anuncios EastMoney: {e}")
-        return []
+        log(f"Error anuncios EastMoney {aerolinea['codigo']} ({aerolinea['nombre']}): {e}", "ERROR")
+        return None
 
 
 # =====================================================================
@@ -176,7 +197,7 @@ def extraer_texto_anuncio(anuncio):
             return extraer_texto_pdf(res.content)
         return extraer_texto_html(res.content)
     except Exception as e:
-        print(f"Error extrayendo {anuncio['url']}: {e}")
+        log(f"Error extrayendo {anuncio['url']}: {e}", severidad="ERROR")
         return None
 
 
@@ -196,7 +217,7 @@ def extraer_texto_pdf(contenido_bytes):
         doc.close()
         return "\n\n".join(texto)[:LIMITE_TEXTO]
     except Exception as e:
-        print(f"Error parseando PDF: {e}")
+        log(f"Error parseando PDF: {e}", severidad="ERROR")
         return None
     finally:
         if tmp_path and os.path.exists(tmp_path):
@@ -211,7 +232,7 @@ def extraer_texto_html(contenido_bytes):
         md = _html2md.handle(str(soup))
         return re.sub(r"\n{3,}", "\n\n", md).strip()[:LIMITE_TEXTO]
     except Exception as e:
-        print(f"Error parseando HTML: {e}")
+        log(f"Error parseando HTML: {e}", severidad="ERROR")
         return None
 
 
@@ -276,7 +297,7 @@ Anuncio (chino simplificado, tradicional o inglés):
         resultado["es_error"] = False
         return resultado
     except Exception as e:
-        print(f"Error en Gemini: {e}")
+        log(f"Error en Gemini: {e}", severidad="ERROR")
         return {
             "resumen_evento": "Error al analizar con IA.",
             "impacto_flota": True,
@@ -334,7 +355,7 @@ def enviar_correo_alerta(titulo, url, aerolinea, analisis, fuente):
         print(f"✅ Correo enviado: {aerolinea['nombre']}")
         return True
     except Exception as e:
-        print(f"❌ Error enviando correo: {e}")
+        log(f"❌ Error enviando correo: {e}", severidad="ERROR")
         return False
 
 
@@ -353,12 +374,16 @@ def monitorear_aerolineas_chinas(request):
 
     stats ={"anuncios_nuevos": 0, "alertas_enviadas": 0, "sin_impacto": 0, "errores": 0}
     alertas_detalle = []
+    aerolineas_con_error = []
 
     for aerolinea in AEROLINEAS:
         if aerolinea["mercado"] == "A-Share":
             anuncios = obtener_anuncios_ashare(aerolinea)
         else:
             anuncios = obtener_anuncios_hshare(aerolinea)
+        if anuncios is None:          # la fuente no respondio tras los reintentos
+            aerolineas_con_error.append(aerolinea["nombre"])
+            continue
 
         print(f"📡 {aerolinea['nombre']}: {len(anuncios)} anuncio(s) consultado(s)")
 
@@ -410,8 +435,9 @@ def monitorear_aerolineas_chinas(request):
     t_total = round(time.time() - t_inicio, 2)
     print(f"✅ Completado en {t_total}s | Alertas: {stats['alertas_enviadas']}")
 
+    sin_respuesta = len(aerolineas_con_error) == len(AEROLINEAS)
     return {
-        "status": "success",
+        "status": "error" if sin_respuesta else "success",
         "persistencia": f"solo {HISTORIAL_BLOB} ({len(historial)} IDs acumulados)",
         "tiempo_ejecucion_segundos": t_total,
         "anuncios_nuevos": stats["anuncios_nuevos"],
@@ -419,5 +445,6 @@ def monitorear_aerolineas_chinas(request):
         "sin_impacto": stats["sin_impacto"],
         "errores_analisis": stats["errores"],
         "eventos_registrados": eventos_registrados,
-        "alertas": alertas_detalle
-    }, 200
+        "alertas": alertas_detalle,
+        "aerolineas_con_error": aerolineas_con_error,
+    }, (500 if sin_respuesta else 200)

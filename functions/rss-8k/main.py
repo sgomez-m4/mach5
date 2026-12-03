@@ -3,6 +3,8 @@ import re
 import json
 import time
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 import feedparser
 import functions_framework
 import html2text
@@ -31,7 +33,43 @@ BUCKET_NAME = os.environ.get("BUCKET_NAME")
 PROJECT_ID = os.environ.get("GCP_PROJECT_ID")
 LOCATION = "us-central1"
 
-HEADERS_SEC = {"User-Agent": "MiEmpresaAnalisis santiago@tuemail.com"}
+# Identidad ante la SEC: nombre de la empresa y correo de contacto
+# (https://www.sec.gov/os/accessing-edgar-data). Viene del secreto
+# SEC_API_IDENTITY del repo, que es publico, por eso no va en el codigo.
+SEC_IDENTITY = os.environ.get("SEC_API_IDENTITY", "").strip()
+HEADERS_SEC = {"User-Agent": SEC_IDENTITY or "mas4 Aviation prospeccion",
+               "Accept-Encoding": "gzip, deflate"}
+
+# EDGAR corta a veces la lectura: se reintenta con espera creciente
+# (0, 3 y 6 s) ante cortes y respuestas 429/5xx. Peor caso por consulta:
+# 4 intentos de 20 s mas 9 s de espera, dentro de los 300 s del servicio.
+PAUSA_SEC = 0.15                 # la SEC admite 10 consultas por segundo
+TIMEOUT_SEC = (10, 20)           # conexion, lectura
+
+
+def _sesion_sec():
+    sesion = requests.Session()
+    reintentos = Retry(total=3, connect=3, read=3, status=3, backoff_factor=1.5,
+                       status_forcelist=(429, 500, 502, 503, 504),
+                       allowed_methods=frozenset(["GET"]), respect_retry_after_header=True,
+                       raise_on_status=False)
+    sesion.mount("https://", HTTPAdapter(max_retries=reintentos))
+    sesion.headers.update(HEADERS_SEC)
+    return sesion
+
+
+sesion_sec = _sesion_sec()
+
+
+def get_sec(url):
+    """GET a la SEC con pausa, reintentos e identidad."""
+    time.sleep(PAUSA_SEC)
+    return sesion_sec.get(url, timeout=TIMEOUT_SEC)
+
+
+def log(mensaje, severidad="INFO"):
+    """Linea JSON que Cloud Logging lee con su severidad (ERROR dispara alertas)."""
+    print(json.dumps({"severity": severidad, "message": mensaje}, ensure_ascii=False), flush=True)
 
 # Límite de caracteres de texto combinado (filing + adjuntos) que se envía a Gemini
 LIMITE_TEXTO_TOTAL = 45000
@@ -93,7 +131,7 @@ def extraer_markdown_pagina(url_html):
     que ayuda al modelo a ubicar rápido secciones relevantes (ej. exhibits de flota).
     """
     try:
-        res = requests.get(url_html, headers=HEADERS_SEC, timeout=15)
+        res = get_sec(url_html)
         if res.status_code != 200:
             return None
 
@@ -108,7 +146,7 @@ def extraer_markdown_pagina(url_html):
         return markdown
 
     except Exception as e:
-        print(f"Error extrayendo/convirtiendo a Markdown {url_html}: {e}")
+        log(f"Error extrayendo/convirtiendo a Markdown {url_html}: {e}", severidad="ERROR")
     return None
 
 
@@ -121,7 +159,7 @@ def obtener_urls_documentos(url_index):
     """
     urls = []
     try:
-        res = requests.get(url_index, headers=HEADERS_SEC, timeout=15)
+        res = get_sec(url_index)
         if res.status_code != 200:
             return [url_index]
 
@@ -144,7 +182,7 @@ def obtener_urls_documentos(url_index):
             urls.append(url_completa)
 
     except Exception as e:
-        print(f"Error obteniendo la lista de documentos del filing {url_index}: {e}")
+        log(f"Error obteniendo la lista de documentos del filing {url_index}: {e}", severidad="ERROR")
 
     return urls if urls else [url_index]
 
@@ -237,7 +275,7 @@ def generar_analisis_gemini(texto_reporte, titulo_reporte):
         return resultado
 
     except Exception as e:
-        print(f"Error en la API de Gemini: {e}")
+        log(f"Error en la API de Gemini: {e}", severidad="ERROR")
         return {
             "resumen_evento": "Error al generar el análisis automatizado con Gemini.",
             "impacto_flota": True,  # ante un error de análisis, se prefiere notificar para revisión manual
@@ -298,7 +336,7 @@ def enviar_correo_alerta(titulo, link, cik, analisis):
         print(f"✅ Correo enviado exitosamente vía Gmail para CIK {cik}")
 
     except Exception as e:
-        print(f"❌ Error crítico al enviar el correo vía Gmail: {e}")
+        log(f"❌ Error crítico al enviar el correo vía Gmail: {e}", severidad="ERROR")
 
 
 # =====================================================================
@@ -308,7 +346,10 @@ def enviar_correo_alerta(titulo, link, cik, analisis):
 def monitorear_sec_event(request):
     """Punto de entrada HTTP de la Cloud Function."""
     print("Iniciando verificación periódica de reportes 8-K en la SEC...")
+    if not SEC_IDENTITY:
+        log("Falta SEC_API_IDENTITY: la SEC pide empresa y correo de contacto", "WARNING")
     historial_ids = obtener_historial_ids()
+    ciks_con_error = []
     # CIK -> group_id del score v2 (config/eventos_fuentes.json en el bucket)
     grupos = registro_eventos.cargar_fuentes(storage_client, BUCKET_NAME)
     eventos_registrados = 0
@@ -324,9 +365,10 @@ def monitorear_sec_event(request):
         )
 
         try:
-            res = requests.get(url_feed, headers=HEADERS_SEC, timeout=10)
+            res = get_sec(url_feed)
             if res.status_code != 200:
-                print(f"No se pudo acceder al feed del CIK {cik}. Código: {res.status_code}")
+                log(f"No se pudo acceder al feed 8-K del CIK {cik}. Código: {res.status_code}", "ERROR")
+                ciks_con_error.append(cik)
                 continue
 
             feed = feedparser.parse(res.content)
@@ -372,12 +414,15 @@ def monitorear_sec_event(request):
                 guardar_nuevo_id(historial_ids, reporte_id)
 
         except Exception as e:
-            print(f"Error procesando eventos para el CIK {cik}: {e}")
+            log(f"Error procesando 8-K del CIK {cik}: {e}", "ERROR")
+            ciks_con_error.append(cik)
 
+    sin_respuesta = len(ciks_con_error) == len(CIKS_A_MONITOREAR)
     return {
-        "status": "success",
+        "status": "error" if sin_respuesta else "success",
         "filings_8k_procesados": filings_procesados,
         "alertas_con_impacto_flota_enviadas": alertas_impacto_confirmado,
         "alertas_por_error_analisis_enviadas": alertas_por_error_analisis,
-        "eventos_registrados": eventos_registrados
-    }, 200
+        "eventos_registrados": eventos_registrados,
+        "ciks_con_error": ciks_con_error,
+    }, (500 if sin_respuesta else 200)

@@ -2,6 +2,14 @@ import functions_framework
 from google.cloud import storage
 import re
 
+
+def log(*partes, severidad="INFO", **_):
+    """Como print, pero en una linea JSON que Cloud Logging lee con su severidad.
+    ERROR alimenta Error Reporting y las alertas; WARNING marca un plan B esperado."""
+    import json as _json
+    print(_json.dumps({"severity": severidad, "message": " ".join(str(p) for p in partes)},
+                      ensure_ascii=False), flush=True)
+
 # Configuración
 SOURCE_PREFIX = "anual-china-md/"
 TARGET_PREFIX = "flota-aerolineas-md/"
@@ -240,6 +248,7 @@ def procesar_flota_aerolineas(request):
         bucket = storage_client.bucket(nombre_bucket)
         blobs = list(bucket.list_blobs(prefix=SOURCE_PREFIX))
     except Exception as e:
+        log(f"Error en extraer-seccion-china: {e}", severidad="ERROR")
         return {"error": f"Error al conectar con el bucket: {e}"}, 500
     
     if not blobs:
@@ -283,11 +292,11 @@ def procesar_flota_aerolineas(request):
                 print(f"✅ [{blob.name}] → {num_paginas} páginas extraídas ({len(seccion_flota)} chars)")
             else:
                 archivos_sin_flota += 1
-                print(f"⚠️  [{blob.name}] No se encontró sección de flota")
+                log(f"⚠️  [{blob.name}] No se encontró sección de flota", severidad="WARNING")
                 
         except Exception as e:
             errores.append({"archivo": blob.name, "error": str(e)})
-            print(f"❌ [{blob.name}] Error: {e}")
+            log(f"❌ [{blob.name}] Error: {e}", severidad="ERROR")
     
     resumen = (
         f"Procesados: {archivos_procesados} | "
