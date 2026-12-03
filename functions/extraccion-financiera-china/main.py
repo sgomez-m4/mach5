@@ -360,6 +360,9 @@ def reintentar_con_menos_razonamiento(response, client, contents, config):
             return None
 
         print("      ↻ Reintentando con thinking_level=LOW")
+        # Import local, como en extraer_con_gemini: sin el, el reintento caia en
+        # NameError, el except lo tragaba y quedaba la respuesta truncada.
+        from google.genai import types
         config_low = config.model_copy(deep=True)
         config_low.thinking_config = types.ThinkingConfig(thinking_level="LOW")
         return client.models.generate_content(
