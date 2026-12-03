@@ -73,7 +73,8 @@ def celda(ref, valor, estilo=0):
 
 def hoja_seguimiento(filas):
     n = len(filas) + 1
-    cols = "".join(f'<col min="{i + 1}" max="{i + 1}" width="{w}" customWidth="1"{" hidden=\"1\"" if c == "ID" else ""}/>'
+    oculta = ' hidden="1"'           # fuera del f-string: Python 3.11 no admite \" dentro
+    cols = "".join(f'<col min="{i + 1}" max="{i + 1}" width="{w}" customWidth="1"{oculta if c == "ID" else ""}/>'
                    for i, (c, w) in enumerate(COLUMNAS))
     datos = ['<row r="1">' + "".join(celda(f"{col(i)}1", c, 1) for i, (c, _) in enumerate(COLUMNAS)) + "</row>"]
     for r, f in enumerate(filas, start=2):
