@@ -1,0 +1,91 @@
+{
+  "_nota": "Estado esperado de lo que no definen los workflows de despliegue. Leido del proyecto el 2026-12-03. Lo compara y aplica infra/revisar_infra.py. Solo cuentas de servicio: el repo es publico.",
+  "proyecto": "mach5-gemini-project",
+  "numero_proyecto": "846229407230",
+
+  "cuentas_de_servicio": {
+    "846229407230-compute": {
+      "uso": "Ejecuta los 22 servicios de Cloud Run (cuenta por defecto de Compute)",
+      "roles": ["roles/editor", "roles/bigquery.dataEditor", "roles/bigquery.dataOwner"]
+    },
+    "github-deployer": {
+      "uso": "La usan los workflows de GitHub por Workload Identity para desplegar",
+      "roles": ["roles/artifactregistry.admin", "roles/bigquery.dataEditor", "roles/bigquery.jobUser",
+                "roles/cloudbuild.builds.editor", "roles/cloudfunctions.admin",
+                "roles/iam.serviceAccountTokenCreator", "roles/iam.serviceAccountUser",
+                "roles/run.admin", "roles/storage.admin", "roles/workflows.editor"]
+    },
+    "workflows-runner": {
+      "uso": "Identidad del Cloud Workflow pipeline-anual; invoca los servicios del pipeline",
+      "roles": ["roles/logging.logWriter", "roles/run.invoker"]
+    },
+    "workflows-invoker": {
+      "uso": "La usa Cloud Scheduler para lanzar pipeline-anual",
+      "roles": ["roles/workflows.invoker"]
+    },
+    "cloud-scheduler-invoker": {
+      "uso": "La usa Cloud Scheduler para llamar a los tres monitores diarios",
+      "roles": []
+    },
+    "vertex-express": {
+      "uso": "Acceso express a Vertex AI",
+      "roles": ["roles/aiplatform.expressUser"]
+    }
+  },
+
+  "workload_identity": {
+    "pool": "github-pool",
+    "proveedor": "github-provider",
+    "condicion": "assertion.repository=='sgomez-m4/mach5'",
+    "cuenta": "github-deployer"
+  },
+
+  "cloud_run": {
+    "_nota": "Imagen, variables, memoria y CPU las fija cada .github/workflows/deploy-*.yml. Aqui va lo que se puso a mano y cada despliegue conserva: timeout, max_instancias y quien puede invocar. Ningun servicio es publico.",
+    "cuenta": "846229407230-compute",
+    "servicios": {
+      "descarga-anual-china":        {"region": "us-east1",     "timeout": 300,  "memoria": "512Mi", "cpu": "1", "max_instancias": 3},
+      "ejecutar-pipeline-anuales":   {"region": "europe-west1", "timeout": 300,  "memoria": "512Mi", "cpu": "1", "max_instancias": 3},
+      "extraccion-10k-md":           {"region": "us-east1",     "timeout": 300,  "memoria": "1Gi",   "cpu": "1", "max_instancias": 3},
+      "extraccion-20f-md":           {"region": "europe-west1", "timeout": 300,  "memoria": "1Gi",   "cpu": "2", "max_instancias": 3},
+      "extraccion-financiera-china": {"region": "us-east1",     "timeout": 1200, "memoria": "2Gi",   "cpu": "2", "max_instancias": 3},
+      "extraccion-item2-10k":        {"region": "us-east1",     "timeout": 300,  "memoria": "512Mi", "cpu": "1", "max_instancias": 3},
+      "extraccion-item4-20f":        {"region": "us-east1",     "timeout": 300,  "memoria": "1Gi",   "cpu": "1", "max_instancias": 3},
+      "extraccion-json-china":       {"region": "us-east1",     "timeout": 300,  "memoria": "1Gi",   "cpu": "1", "max_instancias": 3},
+      "extraccion-json-item2":       {"region": "us-east1",     "timeout": 1000, "memoria": "2Gi",   "cpu": "2", "max_instancias": 3},
+      "extraccion-json-item4":       {"region": "us-east1",     "timeout": 600,  "memoria": "1Gi",   "cpu": "2", "max_instancias": 3},
+      "extraccion-tablas-item2":     {"region": "us-east1",     "timeout": 300,  "memoria": "2Gi",   "cpu": "2", "max_instancias": 3},
+      "extraccion-xbrl-10k":         {"region": "us-east1",     "timeout": 900,  "memoria": "2Gi",   "cpu": "2", "max_instancias": 3},
+      "extraccion-xbrl-20f":         {"region": "us-east1",     "timeout": 900,  "memoria": "2Gi",   "cpu": "2", "max_instancias": 3},
+      "extraccion-xbrl-china-a":     {"region": "us-east1",     "timeout": 1200, "memoria": "2Gi",   "cpu": "2", "max_instancias": 3},
+      "extraccion-xbrl-china-h":     {"region": "us-east1",     "timeout": 600,  "memoria": "2Gi",   "cpu": "2", "max_instancias": 3},
+      "extraer-seccion-china":       {"region": "us-east1",     "timeout": 300,  "memoria": "512Mi", "cpu": "1", "max_instancias": 3},
+      "normalizacion-financiera":    {"region": "us-east1",     "timeout": 900,  "memoria": "1Gi",   "cpu": "1", "max_instancias": 3},
+      "parsing-md-china":            {"region": "us-east1",     "timeout": 600,  "memoria": "2Gi",   "cpu": "2", "max_instancias": 3},
+      "respaldo-anual":              {"region": "us-east1",     "timeout": 300,  "memoria": "512Mi", "cpu": "1", "max_instancias": 3},
+      "revision-diaria-china":       {"region": "us-east1",     "timeout": 1800, "memoria": "1Gi",   "cpu": "1", "max_instancias": 3, "invocadores": ["cloud-scheduler-invoker"]},
+      "rss-6k":                      {"region": "europe-west1", "timeout": 300,  "memoria": "1Gi",   "cpu": "1", "max_instancias": 3, "invocadores": ["cloud-scheduler-invoker"]},
+      "rss-8k":                      {"region": "us-east1",     "timeout": 300,  "memoria": "1Gi",   "cpu": "1", "max_instancias": 3, "invocadores": ["cloud-scheduler-invoker"]}
+    }
+  },
+
+  "cloud_scheduler": {
+    "_nota": "Leido el 2026-12-01. La zona horaria se dedujo de las corridas (08:00 local = 13:00 UTC); el reintento y el plazo de cada job quedan por confirmar con revisar_infra.py cuando la API responda.",
+    "ubicacion": "us-east1",
+    "zona_horaria": "America/Bogota",
+    "jobs": {
+      "revision-8k":        {"horario": "0 8 * * *",  "servicio": "rss-8k",                "metodo": "GET", "cuenta": "cloud-scheduler-invoker"},
+      "revision-6k":        {"horario": "0 8 * * *",  "servicio": "rss-6k",                "metodo": "GET", "cuenta": "cloud-scheduler-invoker"},
+      "revision-diaria":    {"horario": "0 8 * * *",  "servicio": "revision-diaria-china", "metodo": "GET", "cuenta": "cloud-scheduler-invoker"},
+      "revision-anual-sec": {"horario": "0 6 1 1,4,7,10 *", "workflow": "pipeline-anual",  "metodo": "POST", "cuenta": "workflows-invoker"}
+    }
+  },
+
+  "workflows": {
+    "pipeline-anual": {"region": "us-east1", "cuenta": "workflows-runner", "definicion": "workflows/pipeline-anual.yaml"}
+  },
+
+  "almacenamiento": {
+    "bucket-edgar": {"region": "us-east1"}
+  }
+}
