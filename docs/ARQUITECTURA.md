@@ -297,6 +297,9 @@ escalar en el modelo tabular, que hay que excluir en la expresión M.
 
 ## 7. Operación
 
+Las cuentas, los permisos, los tiempos límite y los jobs de Cloud Scheduler están en
+[`infra/gcp.json`](../infra/gcp.json). `infra/revisar_infra.py` los compara con el proyecto.
+
 ### Ejecución
 
 | Disparador | Frecuencia | Qué corre |
