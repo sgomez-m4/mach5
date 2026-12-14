@@ -10,6 +10,14 @@ from google.cloud import storage
 
 from edgar import Company, set_identity
 
+
+def log(*partes, severidad="INFO", **_):
+    """Como print, pero en una linea JSON que Cloud Logging lee con su severidad.
+    ERROR alimenta Error Reporting y las alertas; WARNING marca un plan B esperado."""
+    import json as _json
+    print(_json.dumps({"severity": severidad, "message": " ".join(str(p) for p in partes)},
+                      ensure_ascii=False), flush=True)
+
 # =========================================================
 # CONFIGURACION
 # =========================================================
@@ -72,7 +80,7 @@ def obtener_statements_consolidados(xbrl):
         try:
             d = obj.to_dataframe()
         except Exception as e:
-            print(f"    ↳ statement {name} no disponible: {e}")
+            log(f"    ↳ statement {name} no disponible: {e}", severidad="WARNING")
             continue
         if len(d) == 0:
             continue
@@ -130,7 +138,7 @@ def construir_indice_facts(xbrl):
     try:
         df = xbrl.facts.to_dataframe()
     except Exception as e:
-        print(f"    ↳ facts no disponible: {e}")
+        log(f"    ↳ facts no disponible: {e}", severidad="WARNING")
         return None
     if df is None or len(df) == 0:
         return None
@@ -197,7 +205,7 @@ def procesar_empresa(empresa, crosswalk):
         company = Company(cik)
         filings = company.get_filings(form="10-K", amendments=False)
         if len(filings) == 0:
-            print(f"  ⚠ Sin 10-K para {ticker}")
+            log(f"  ⚠ Sin 10-K para {ticker}", severidad="WARNING")
             return None
 
         # El filing mas reciente contiene los ultimos N anios en sus statements
@@ -207,14 +215,14 @@ def procesar_empresa(empresa, crosswalk):
         try:
             xbrl = filing.xbrl()
         except Exception as e:
-            print(f"  ✗ XBRL no disponible: {e}")
+            log(f"  ✗ XBRL no disponible: {e}", severidad="ERROR")
             return None
 
         st = obtener_statements_consolidados(xbrl)
         facts_df = construir_indice_facts(xbrl)
         anios = anios_disponibles(st)
         if not anios:
-            print(f"  ✗ Sin columnas de anio en los statements")
+            log(f"  ✗ Sin columnas de anio en los statements", severidad="ERROR")
             return None
 
         anio_max = anios[-1]
@@ -253,7 +261,7 @@ def procesar_empresa(empresa, crosswalk):
 
         return registros
     except Exception as e:
-        print(f"  ✗ Error procesando {ticker}: {e}")
+        log(f"  ✗ Error procesando {ticker}: {e}", severidad="ERROR")
         return None
 
 

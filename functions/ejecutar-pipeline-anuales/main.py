@@ -16,6 +16,14 @@ from calidad_flota import (
     verificar_totales,
 )
 
+
+def log(*partes, severidad="INFO", **_):
+    """Como print, pero en una linea JSON que Cloud Logging lee con su severidad.
+    ERROR alimenta Error Reporting y las alertas; WARNING marca un plan B esperado."""
+    import json as _json
+    print(_json.dumps({"severity": severidad, "message": " ".join(str(p) for p in partes)},
+                      ensure_ascii=False), flush=True)
+
 # Configuraciones fijas
 BUCKET_NAME = "bucket-edgar"
 DATASET_ID = "dataset_integrado"
@@ -157,7 +165,7 @@ def cargar_json_config(bucket, ruta):
         raw = bucket.blob(ruta).download_as_text(encoding="utf-8")
         return json.loads(raw.strip().lstrip('﻿'))
     except Exception as e:
-        print(f"[CONFIG] ✗ No se pudo leer {ruta}: {type(e).__name__}: {e}")
+        log(f"[CONFIG] ✗ No se pudo leer {ruta}: {type(e).__name__}: {e}", severidad="ERROR")
         return None
 
 
@@ -167,7 +175,7 @@ def cargar_totales_declarados(bucket):
         raw = bucket.blob(CONFIG_TOTALES).download_as_text(encoding="utf-8")
         return json.loads(raw.strip().lstrip('﻿'))
     except Exception as e:
-        print(f"[TOTALES] ✗ No se pudo leer {CONFIG_TOTALES}: {type(e).__name__}: {e}")
+        log(f"[TOTALES] ✗ No se pudo leer {CONFIG_TOTALES}: {type(e).__name__}: {e}", severidad="ERROR")
         return None
 
 
@@ -289,11 +297,11 @@ def ejecutar_pipeline_flota(request):
                 data = json.loads(raw)
             except json.JSONDecodeError as e:
                 stats["archivos_con_error"] += 1
-                print(f"  ✗ JSON inválido en {blob.name}: {e}")
+                log(f"  ✗ JSON inválido en {blob.name}: {e}", severidad="ERROR")
                 continue
             except Exception as e:
                 stats["archivos_con_error"] += 1
-                print(f"  ✗ Error leyendo {blob.name}: {type(e).__name__}: {e}")
+                log(f"  ✗ Error leyendo {blob.name}: {type(e).__name__}: {e}", severidad="ERROR")
                 continue
 
             extracciones.setdefault(id_documento(blob.name), []).append((blob.name, data))
@@ -372,7 +380,7 @@ def ejecutar_pipeline_flota(request):
 
         except Exception as e:
             stats["archivos_con_error"] += 1
-            print(f"  ✗ Error procesando {nombre_blob}: {type(e).__name__}: {e}")
+            log(f"  ✗ Error procesando {nombre_blob}: {type(e).__name__}: {e}", severidad="ERROR")
 
     # La serie completa se conserva aparte; las tablas de siempre se quedan con el
     # ultimo ejercicio de cada aerolinea, que es el contrato que consumen las
@@ -406,8 +414,8 @@ def ejecutar_pipeline_flota(request):
     print(f"  Archivos leídos: {stats['archivos_leidos']}")
     print(f"  Documentos fuente: {len(extracciones)}")
     if extracciones_descartadas:
-        print(f"  ⚠ {len(extracciones_descartadas)} extracciones duplicadas "
-              f"descartadas: {sorted(extracciones_descartadas)}")
+        log(f"  ⚠ {len(extracciones_descartadas)} extracciones duplicadas "
+              f"descartadas: {sorted(extracciones_descartadas)}", severidad="WARNING")
     print(f"  Archivos con error: {stats['archivos_con_error']}")
     print(f"  Filas current_fleet: {len(current_rows)}")
     print(f"  Filas flota historica: {len(historia_rows)} (ejercicios {anios_flota})")
@@ -416,8 +424,8 @@ def ejecutar_pipeline_flota(request):
 
     sin_id = sum(1 for r in current_rows + commitment_rows if not r.get("airline_id"))
     if aerolineas_no_resueltas:
-        print(f"  ⚠ {len(aerolineas_no_resueltas)} nombres sin resolver contra el catalogo "
-              f"({sin_id} filas afectadas): {sorted(aerolineas_no_resueltas)}")
+        log(f"  ⚠ {len(aerolineas_no_resueltas)} nombres sin resolver contra el catalogo "
+              f"({sin_id} filas afectadas): {sorted(aerolineas_no_resueltas)}", severidad="WARNING")
         print("    → agregar la variante a config/dim_airline.json y resincronizar a GCS")
     else:
         print("  ✓ Todos los nombres resolvieron contra el catalogo")
@@ -463,9 +471,9 @@ def ejecutar_pipeline_flota(request):
           f"{len(correcciones_identidad)} identidades corregidas, "
           f"{len(desgloses_alternativos)} desgloses alternativos marcados")
     for e in errores_calidad:
-        print(f"  ✗ {e}")
+        log(f"  ✗ {e}", severidad="ERROR")
     for a in advertencias_totales:
-        print(f"  ⚠ {a}")
+        log(f"  ⚠ {a}", severidad="WARNING")
 
     # Modo dry_run: solo reportar sin cargar
     if dry_run:
@@ -624,5 +632,5 @@ def cargar_a_bigquery(bq_client, filas: list, tabla_completa_id: str) -> str:
         print(f"  [BQ] ✓ Cargadas {len(filas)} filas en {tabla_completa_id}")
         return f"Cargadas {len(filas)} filas exitosamente."
     except Exception as e:
-        print(f"  [BQ] ✗ Error cargando en {tabla_completa_id}: {e}")
+        log(f"  [BQ] ✗ Error cargando en {tabla_completa_id}: {e}", severidad="ERROR")
         return f"Error: {str(e)}"

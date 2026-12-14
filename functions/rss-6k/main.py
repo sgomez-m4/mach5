@@ -159,7 +159,7 @@ def extraer_markdown_pagina(url_html):
         return markdown
 
     except Exception as e:
-        print(f"Error extrayendo/convirtiendo a Markdown {url_html}: {e}")
+        log(f"Error extrayendo/convirtiendo a Markdown {url_html}: {e}", severidad="ERROR")
     return None
 
 
@@ -195,7 +195,7 @@ def obtener_urls_documentos(url_index):
             urls.append(url_completa)
 
     except Exception as e:
-        print(f"Error obteniendo la lista de documentos del filing {url_index}: {e}")
+        log(f"Error obteniendo la lista de documentos del filing {url_index}: {e}", severidad="ERROR")
 
     return urls if urls else [url_index]
 
@@ -289,7 +289,7 @@ def generar_analisis_gemini(texto_reporte, titulo_reporte):
         return resultado
 
     except Exception as e:
-        print(f"Error en la API de Gemini: {e}")
+        log(f"Error en la API de Gemini: {e}", severidad="ERROR")
         return {
             "resumen_evento": "Error al generar el análisis automatizado con Gemini.",
             "impacto_flota": True,  # ante un error de análisis, se prefiere notificar para revisión manual
@@ -350,7 +350,7 @@ def enviar_correo_alerta(titulo, link, cik, analisis):
         print(f"✅ Correo enviado exitosamente vía Gmail para CIK {cik}")
 
     except Exception as e:
-        print(f"❌ Error crítico al enviar el correo vía Gmail: {e}")
+        log(f"❌ Error crítico al enviar el correo vía Gmail: {e}", severidad="ERROR")
 
 
 # =====================================================================

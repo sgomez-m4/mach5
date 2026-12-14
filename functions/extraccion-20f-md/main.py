@@ -4,6 +4,14 @@ from datetime import datetime
 from google.cloud import storage
 from edgar import Company, set_identity
 
+
+def log(*partes, severidad="INFO", **_):
+    """Como print, pero en una linea JSON que Cloud Logging lee con su severidad.
+    ERROR alimenta Error Reporting y las alertas; WARNING marca un plan B esperado."""
+    import json as _json
+    print(_json.dumps({"severity": severidad, "message": " ".join(str(p) for p in partes)},
+                      ensure_ascii=False), flush=True)
+
 # =========================================================
 # CONFIGURACIÓN
 # =========================================================
@@ -49,7 +57,7 @@ def subir_reporte_markdown(filing, ticker, seccion_flota):
         )
 
         if not markdown_content:
-            print(f"⚠ No markdown encontrado para {ticker}")
+            log(f"⚠ No markdown encontrado para {ticker}", severidad="WARNING")
             return
 
         filing_date = str(filing.filing_date)
@@ -90,7 +98,7 @@ def subir_reporte_markdown(filing, ticker, seccion_flota):
         print(f"✔ Uploaded gs://{BUCKET_NAME}/20f-md/{filename} (Target: {seccion_flota})")
 
     except Exception as e:
-        print(f"✖ Error subiendo reporte 20-F de {ticker}: {e}")
+        log(f"✖ Error subiendo reporte 20-F de {ticker}: {e}", severidad="ERROR")
 
 # =========================================================
 # PROCESAR EMPRESA
@@ -132,7 +140,7 @@ def procesar_empresa(empresa, ejercicios=1):
         )
 
         if len(filings) == 0:
-            print(f"⚠ No se encontraron 20-F para {ticker}")
+            log(f"⚠ No se encontraron 20-F para {ticker}", severidad="WARNING")
             return
 
         # =====================================================
@@ -141,7 +149,7 @@ def procesar_empresa(empresa, ejercicios=1):
         recientes = filings.latest(ejercicios)
 
         if recientes is None:
-            print(f"⚠ No se pudo obtener el último 20-F para {ticker}")
+            log(f"⚠ No se pudo obtener el último 20-F para {ticker}", severidad="WARNING")
             return
 
         if not isinstance(recientes, (list, tuple)):
@@ -160,7 +168,7 @@ def procesar_empresa(empresa, ejercicios=1):
             time.sleep(0.25)
 
     except Exception as e:
-        print(f"✖ Error procesando {ticker}: {e}")
+        log(f"✖ Error procesando {ticker}: {e}", severidad="ERROR")
 
 # =========================================================
 # CLOUD FUNCTION ENTRYPOINT

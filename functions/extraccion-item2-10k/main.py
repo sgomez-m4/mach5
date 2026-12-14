@@ -5,6 +5,14 @@ from google.cloud import storage
 import re
 
 
+def log(*partes, severidad="INFO", **_):
+    """Como print, pero en una linea JSON que Cloud Logging lee con su severidad.
+    ERROR alimenta Error Reporting y las alertas; WARNING marca un plan B esperado."""
+    import json as _json
+    print(_json.dumps({"severity": severidad, "message": " ".join(str(p) for p in partes)},
+                      ensure_ascii=False), flush=True)
+
+
 
 def extraer_item2_por_paginas(content):
     partes = re.split(r'(\{\d+\}\s*-+)', content)
@@ -73,6 +81,7 @@ def procesar_bucket_edgar(request):
         bucket = storage_client.bucket(nombre_bucket)
         blobs = bucket.list_blobs()
     except Exception as e:
+        log(f"Error en extraccion-item2-10k: {e}", severidad="ERROR")
         return f"Error al conectar con el bucket: {e}", 500
     
     archivos_procesados = 0

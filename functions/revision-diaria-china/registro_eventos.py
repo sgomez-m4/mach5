@@ -57,6 +57,11 @@ ESQUEMA = {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
 TEXTO_MAX = 3500
 
 
+
+def _log(mensaje, severidad):
+    """Linea JSON que Cloud Logging lee con su severidad."""
+    print(json.dumps({"severity": severidad, "message": mensaje}, ensure_ascii=False), flush=True)
+
 def id_sec(texto):
     """El id de un 8-K o 6-K es su numero de accession, venga del feed Atom
     ('...accession-number=0001193125-26-123456') o de la API de EDGAR."""
@@ -128,13 +133,13 @@ def registrar(evento, texto, ai_client, bq_client=None):
         try:
             clas = clasificar_con_sdk(ai_client, evento, texto)
         except Exception as e:
-            print(f"registro_eventos: sin clasificacion ({e})")
+            _log(f"registro_eventos: sin clasificacion ({e})", "WARNING")
             clas = None
         errores = bq_client.insert_rows_json(destino, [fila(evento, clas)])
         if errores:
-            print(f"registro_eventos: error al insertar {evento['id_evento']}: {errores}")
+            _log(f"registro_eventos: error al insertar {evento['id_evento']}: {errores}", "ERROR")
             return False
         return True
     except Exception as e:
-        print(f"registro_eventos: no se registro {evento.get('id_evento')}: {e}")
+        _log(f"registro_eventos: no se registro {evento.get('id_evento')}: {e}", "ERROR")
         return False

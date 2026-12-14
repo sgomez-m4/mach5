@@ -5,6 +5,14 @@ import requests
 import functions_framework
 from google.cloud import storage
 
+
+def log(*partes, severidad="INFO", **_):
+    """Como print, pero en una linea JSON que Cloud Logging lee con su severidad.
+    ERROR alimenta Error Reporting y las alertas; WARNING marca un plan B esperado."""
+    import json as _json
+    print(_json.dumps({"severity": severidad, "message": " ".join(str(p) for p in partes)},
+                      ensure_ascii=False), flush=True)
+
 # ==========================================
 # Configuración de destino en Google Cloud Storage
 # ==========================================
@@ -83,7 +91,7 @@ def build_org_id_dictionary():
                                 org_map[code] = org_id
 
         except Exception as e:
-            print(f"  [!] Fallo al descargar catálogo {url}: {e}")
+            log(f"  [!] Fallo al descargar catálogo {url}: {e}", severidad="ERROR")
 
     print(f"✅ Diccionario construido exitosamente ({len(org_map)} empresas registradas).\n")
     return org_map
@@ -106,7 +114,7 @@ def get_annual_report_announcements(stock_code: str, org_id: str, column: str, s
         res.raise_for_status()
         return res.json().get("announcements", []) or []
     except Exception as e:
-        print(f"  [!] Error al consultar anuncios: {e}")
+        log(f"  [!] Error al consultar anuncios: {e}", severidad="ERROR")
         return []
 
 
@@ -164,7 +172,7 @@ def run_extraction():
         org_id = org_dict.get(code)
         if not org_id:
             msg = f"Código {code} no encontrado."
-            print(f"  ❌ {msg} Omitiendo...\n")
+            log(f"  ❌ {msg} Omitiendo...\n", severidad="ERROR")
             entry["status"] = "error"
             entry["detail"] = msg
             resultados.append(entry)
@@ -177,7 +185,7 @@ def run_extraction():
 
         if not announcements:
             msg = f"No se encontraron reportes anuales recientes para {code}"
-            print(f"  ❌ {msg}\n")
+            log(f"  ❌ {msg}\n", severidad="ERROR")
             entry["status"] = "not_found"
             entry["detail"] = msg
             resultados.append(entry)
@@ -214,7 +222,7 @@ def run_extraction():
 
         if not adjunct_url:
             msg = "Sin enlace PDF disponible."
-            print(f"  ❌ {msg}\n")
+            log(f"  ❌ {msg}\n", severidad="ERROR")
             entry["status"] = "no_pdf_link"
             entry["detail"] = msg
             resultados.append(entry)
@@ -235,7 +243,7 @@ def run_extraction():
             entry["detail"] = gcs_path
         except Exception as e:
             msg = f"Fallo en la descarga/subida: {e}"
-            print(f"  ❌ {msg}\n")
+            log(f"  ❌ {msg}\n", severidad="ERROR")
             entry["status"] = "error"
             entry["detail"] = msg
 
@@ -263,5 +271,6 @@ def extraer_reportes_anuales(request):
         }
         return (json.dumps(response_body, ensure_ascii=False), 200, {"Content-Type": "application/json"})
     except Exception as e:
+        log(f"Error en descarga-anual-china: {e}", severidad="ERROR")
         error_body = {"status": "error", "message": str(e)}
         return (json.dumps(error_body, ensure_ascii=False), 500, {"Content-Type": "application/json"})

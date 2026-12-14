@@ -4,6 +4,14 @@ from google.cloud import storage
 from google import genai
 from google.genai import types
 
+
+def log(*partes, severidad="INFO", **_):
+    """Como print, pero en una linea JSON que Cloud Logging lee con su severidad.
+    ERROR alimenta Error Reporting y las alertas; WARNING marca un plan B esperado."""
+    import json as _json
+    print(_json.dumps({"severity": severidad, "message": " ".join(str(p) for p in partes)},
+                      ensure_ascii=False), flush=True)
+
 # Configuraciones del proyecto
 PROJECT_ID = "mach5-gemini-project"
 LOCATION = "global"
@@ -122,9 +130,9 @@ def process_with_gemini(text_content: str, thinking_level: str = "LOW") -> str:
     finish = getattr(candidato, "finish_reason", None)
     if finish is not None and "MAX_TOKENS" in str(finish):
         uso = response.usage_metadata
-        print(f"      ⚠️  Respuesta truncada (finish_reason=MAX_TOKENS): "
+        log(f"      ⚠️  Respuesta truncada (finish_reason=MAX_TOKENS): "
               f"thinking={getattr(uso, 'thoughts_token_count', '?')} tokens, "
-              f"salida={getattr(uso, 'candidates_token_count', '?')} tokens")
+              f"salida={getattr(uso, 'candidates_token_count', '?')} tokens", severidad="WARNING")
         if thinking_level != "LOW":
             print("      ↻ Reintentando con thinking_level=LOW")
             return process_with_gemini(text_content, thinking_level="LOW")
@@ -207,7 +215,7 @@ def extract_fleet_china_http(request):
             errores_count += 1
             error_msg = f"Error descargando {blob.name}: {str(e)}"
             errores.append(error_msg)
-            print(f"      ✗ ERROR descarga: {error_msg}")
+            log(f"      ✗ ERROR descarga: {error_msg}", severidad="ERROR")
             continue
             
         t_download = round(time.time() - t_download, 2)
@@ -218,7 +226,7 @@ def extract_fleet_china_http(request):
             errores_count += 1
             error_msg = f"Contenido demasiado corto ({len(content)} chars) en {blob.name}"
             errores.append(error_msg)
-            print(f"      ✗ {error_msg}")
+            log(f"      ✗ {error_msg}", severidad="ERROR")
             continue
 
         try:
@@ -233,7 +241,7 @@ def extract_fleet_china_http(request):
             try:
                 json.loads(json_output)
             except json.JSONDecodeError as je:
-                print(f"      ⚠️  Respuesta no es JSON válido, intentando limpiar...")
+                log(f"      ⚠️  Respuesta no es JSON válido, intentando limpiar...", severidad="WARNING")
                 # Intentar extraer JSON si viene con texto extra
                 json_output = json_output.strip()
                 if json_output.startswith("```"):
@@ -265,7 +273,7 @@ def extract_fleet_china_http(request):
             errores_count += 1
             t_error = round(time.time() - t_archivo, 2)
             error_msg = f"Fallo en {blob.name}: {type(e).__name__}: {str(e)}"
-            print(f"      ✗ ERROR en {t_error}s -> {error_msg}")
+            log(f"      ✗ ERROR en {t_error}s -> {error_msg}", severidad="ERROR")
             errores.append(error_msg)
 
         # --- Progreso cada 3 archivos ---
